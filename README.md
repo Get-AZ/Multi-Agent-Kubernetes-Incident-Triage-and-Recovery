@@ -4,11 +4,11 @@ Local harness for multi-agent Kubernetes incident investigation, human-in-the-lo
 
 ## Architecture
 
-- Triage and Reviewer Agents (src/agents.py): Uses Gemini (gemini-3.5-flash-lite) to produce structured HandoffPacket triage findings and ReviewerDecision verdicts (APPROVE_FOR_HUMAN, evidence loops, or escalation on invalid rollback targets).
-- State Machine and Lease Recovery (src/state_machine.py): Tracks incident lifecycle states (TRIAGING, REVIEWING, AWAITING_APPROVAL, ESCALATED, RESOLVED) with leased worker claims and crash recovery in PostgreSQL.
-- Guardrailed Executor (src/executor.py, src/k8s_tools.py, k8s/rbac.yaml): Validates approvals, checks target UIDs and revisions, enforces scoped RBAC, and records idempotent outcomes in audit_log.
-- Automated Tests (tests/): Validates guardrails, state transitions, RBAC denials, and smoke roundtrips via pytest.
+- Triage and Reviewer Agents (src/agents.py): Uses Gemini (gemini-3.5-flash-lite) to produce HandoffPacket findings and ReviewerDecision verdicts.
+- State Machine and Lease Recovery (src/state_machine.py): Tracks incident states with worker leases and crash recovery in PostgreSQL.
+- Guardrailed Executor (src/executor.py, src/k8s_tools.py, k8s/rbac.yaml): Validates approvals, target UIDs, revisions, RBAC, and idempotent audit_log entries.
+- Automated Tests (tests/): Runs pytest checks across guardrails, state transitions, RBAC boundaries, and smoke roundtrips.
 
 ## Verify Local State
 
-Run `kubectl get deployments,pods -n prod-sim` and `python -m pytest -v` from the repository root.
+Run kubectl get deployments,pods -n prod-sim and python -m pytest -v.
