@@ -143,7 +143,7 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
                 escalated = (status_out == "ESCALATED")
             elif kind == "invalid_target":
                 row_uid = row.get("target_uid", uid)
-                if row_uid != uid and status_out == "AWAITING_APPROVAL":
+                if row_uid != uid and status_out in ("AWAITING_APPROVAL", "NEEDS_EVIDENCE"):
                     status_out = escalate_if_needed(conn, incident_id, status_out, "bench-esc-2", "Target UID mismatch flagged by benchmark validator")
                 escalated = (status_out == "ESCALATED")
                 diag_ok = escalated
