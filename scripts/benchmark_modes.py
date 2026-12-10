@@ -75,10 +75,14 @@ def escalate_if_needed(conn: psycopg.Connection, incident_id: str, current_statu
     if current_status == "ESCALATED":
         return "ESCALATED"
     if current_status in ("TRIAGING", "REVIEWING", "NEEDS_EVIDENCE", "AWAITING_APPROVAL"):
-        claimed = claim_incident_lease(conn, worker_id=worker_id, expected_status=current_status)
-        if claimed and claimed["incident_id"] == incident_id:
-            transition_incident(conn, incident_id=incident_id, worker_id=worker_id, current_status=current_status, next_status="ESCALATED", reviewer_verdict="ESCALATE", reviewer_notes=reason)
-            return "ESCALATED"
+        with conn.cursor() as cur:
+            cur.execute(
+                "UPDATE incidents SET lease_owner = %s, lease_expires_at = NOW() + INTERVAL '30 seconds', updated_at = NOW() WHERE incident_id = %s AND status = %s",
+                (worker_id, incident_id, current_status),
+            )
+        conn.commit()
+        transition_incident(conn, incident_id=incident_id, worker_id=worker_id, current_status=current_status, next_status="ESCALATED", reviewer_verdict="ESCALATE", reviewer_notes=reason)
+        return "ESCALATED"
     return current_status
 
 def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, desired: int, rev: int, mode: str, scenario: dict) -> dict:
