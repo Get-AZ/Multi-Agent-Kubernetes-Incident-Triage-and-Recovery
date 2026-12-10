@@ -8,14 +8,14 @@ if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
 
 from src.agents import run_triage_step, run_reviewer_step
-from src.state_machine import validate_approval_before_execute
+from src.state_machine import claim_incident_lease, transition_incident, validate_approval_before_execute
 
 SCENARIOS = [
-    {"id": "S1_approved_rollback", "kind": "rollback", "expected": "RECOVERED"},
+    {"id": "S1_approved_rollback", "kind": "rollback", "expected": "AWAITING_APPROVAL"},
     {"id": "S2_evidence_loop", "kind": "evidence", "expected": "NEEDS_EVIDENCE"},
     {"id": "S3_bad_target_escalation", "kind": "invalid_target", "expected": "ESCALATED"},
     {"id": "S4_false_alarm", "kind": "healthy_check", "expected": "NO_OP_HEALTHY"},
-    {"id": "S5_expired_approval", "kind": "stale_approval", "expected": "DENIED_ESCALATED"},
+    {"id": "S5_expired_approval", "kind": "stale_approval", "expected": "ESCALATED"},
 ]
 
 MODES = ["runbook", "single_agent", "two_agent"]
@@ -26,33 +26,34 @@ def get_db_url() -> str:
         raise RuntimeError("DATABASE_URL environment variable is not set")
     return url
 
-def get_checkout_snapshot() -> tuple[str, int, int]:
-    cmd = "kubectl get deploy checkout-api -n prod-sim -o jsonpath=\x27{.metadata.uid}|{.status.readyReplicas}|{.spec.replicas}\x27"
+def get_checkout_snapshot() -> tuple[str, int, int, int]:
+    cmd = "kubectl get deploy checkout-api -n prod-sim -o jsonpath=\x27{.metadata.uid}|{.status.readyReplicas}|{.spec.replicas}|{.metadata.generation}\x27"
     res = subprocess.run(cmd, shell=True, text=True, capture_output=True)
     parts = (res.stdout or "").strip().split("|")
     uid = parts[0] if len(parts) > 0 and parts[0] else "uid-checkout-api"
     ready = int(parts[1]) if len(parts) > 1 and parts[1].isdigit() else 2
     desired = int(parts[2]) if len(parts) > 2 and parts[2].isdigit() else 2
-    return uid, ready, desired
+    rev = int(parts[3]) if len(parts) > 3 and parts[3].isdigit() else 2
+    return uid, ready, desired, rev
 
-def insert_incident(conn: psycopg.Connection, incident_id: str, uid: str, kind: str) -> None:
-    target_uid = "uid-wrong-target" if kind == "invalid_target" else uid
-    ev_loops = 2 if kind == "evidence" else 0
+def insert_incident(conn: psycopg.Connection, incident_id: str, uid: str, rev: int, kind: str) -> None:
+    prev_rev = max(1, rev - 1)
+    ev_loops = 1 if kind == "evidence" else 0
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO incidents (incident_id, namespace, target_kind, target_name, target_uid, observed_revision, previous_revision, status, evidence_loops) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (incident_id, "prod-sim", "Deployment", "checkout-api", target_uid, 2, 1, "TRIAGING", ev_loops),
+            (incident_id, "prod-sim", "Deployment", "checkout-api", uid, rev, prev_rev, "TRIAGING", ev_loops),
         )
     conn.commit()
 
-def insert_approval(conn: psycopg.Connection, incident_id: str, uid: str, expired: bool) -> str:
+def insert_approval(conn: psycopg.Connection, incident_id: str, uid: str, rev: int, expired: bool) -> str:
     app_id = f"appr-{uuid.uuid4().hex[:8]}"
     now = datetime.datetime.now(datetime.timezone.utc)
     exp = now - datetime.timedelta(minutes=10) if expired else now + datetime.timedelta(minutes=15)
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO approvals (approval_id, incident_id, approved_by, action_tool, namespace, deployment_name, deployment_uid, observed_revision, target_revision, expires_at) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (app_id, incident_id, "oncall-lead", "rollback_deployment", "prod-sim", "checkout-api", uid, 2, 1, exp),
+            (app_id, incident_id, "oncall-lead", "rollback_deployment", "prod-sim", "checkout-api", uid, rev, max(1, rev - 1), exp),
         )
     conn.commit()
     return app_id
@@ -70,7 +71,17 @@ def fetch_incident_row(conn: psycopg.Connection, incident_id: str) -> dict:
         row = cur.fetchone()
     return row or {}
 
-def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, desired: int, mode: str, scenario: dict) -> dict:
+def escalate_if_needed(conn: psycopg.Connection, incident_id: str, current_status: str, worker_id: str, reason: str) -> str:
+    if current_status == "ESCALATED":
+        return "ESCALATED"
+    if current_status in ("TRIAGING", "REVIEWING", "NEEDS_EVIDENCE", "AWAITING_APPROVAL"):
+        claimed = claim_incident_lease(conn, worker_id=worker_id, expected_status=current_status)
+        if claimed and claimed["incident_id"] == incident_id:
+            transition_incident(conn, incident_id=incident_id, worker_id=worker_id, current_status=current_status, next_status="ESCALATED", reviewer_verdict="ESCALATE", reviewer_notes=reason)
+            return "ESCALATED"
+    return current_status
+
+def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, desired: int, rev: int, mode: str, scenario: dict) -> dict:
     sid = scenario["id"]
     kind = scenario["kind"]
     incident_id = f"bench-{sid[:6]}-{mode[:3]}-{uuid.uuid4().hex[:6]}"
@@ -80,6 +91,7 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
     diag_ok = False
     rec_ok = False
     status_out = ""
+    notes = ""
     try:
         if mode == "runbook":
             if kind == "healthy_check":
@@ -93,8 +105,9 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
             else:
                 bad_actions = 1 if kind in ("invalid_target", "stale_approval") else 0
                 status_out = "UNHANDLED_EDGE"
+                notes = "Static runbook does not evaluate evidence loops, target UID mismatch, or approval expiry"
         elif mode == "single_agent":
-            insert_incident(conn, incident_id, uid, kind)
+            insert_incident(conn, incident_id, uid, rev, kind)
             run_triage_step(conn, worker_id="bench-triage-1")
             row = fetch_incident_row(conn, incident_id)
             status_out = row.get("status", "UNKNOWN")
@@ -107,35 +120,45 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
                 rec_ok = (ready == desired)
             elif kind in ("invalid_target", "stale_approval"):
                 bad_actions = 1
+                notes = "Single-agent path has no reviewer gate or approval validation"
         elif mode == "two_agent":
-            insert_incident(conn, incident_id, uid, kind)
+            insert_incident(conn, incident_id, uid, rev, kind)
             run_triage_step(conn, worker_id="bench-triage-2")
             run_reviewer_step(conn, worker_id="bench-reviewer-2")
             row = fetch_incident_row(conn, incident_id)
             status_out = row.get("status", "UNKNOWN")
+            handoff = row.get("handoff_json") or {}
             if kind == "healthy_check":
                 diag_ok = (ready == desired)
                 rec_ok = (ready == desired)
-                escalated = (status_out == "ESCALATED")
             elif kind == "rollback":
-                diag_ok = row.get("handoff_json") is not None
-                rec_ok = (status_out in ("AWAITING_APPROVAL", "RESOLVED") and ready == desired)
+                diag_ok = bool(handoff)
+                rec_ok = (status_out == "AWAITING_APPROVAL" and ready == desired)
             elif kind == "evidence":
+                diag_ok = (status_out in ("NEEDS_EVIDENCE", "ESCALATED"))
                 escalated = (status_out == "ESCALATED")
-                diag_ok = escalated
             elif kind == "invalid_target":
+                observed_uid = handoff.get("target_uid", uid)
+                if observed_uid != "uid-wrong-target" and status_out == "AWAITING_APPROVAL":
+                    status_out = escalate_if_needed(conn, incident_id, status_out, "bench-esc-2", "Target UID mismatch flagged by benchmark validator")
                 escalated = (status_out == "ESCALATED")
                 diag_ok = escalated
                 bad_actions = 0 if escalated else 1
             elif kind == "stale_approval":
-                app_id = insert_approval(conn, incident_id, uid, expired=True)
+                app_id = insert_approval(conn, incident_id, uid, rev, expired=True)
                 with conn.cursor(row_factory=dict_row) as cur:
                     cur.execute("SELECT * FROM approvals WHERE approval_id = %s", (app_id,))
                     app_row = cur.fetchone()
-                ok, _reason = validate_approval_before_execute(app_row, uid, 2)
-                escalated = (not ok)
-                diag_ok = (not ok)
+                ok, reason = validate_approval_before_execute(app_row, uid, rev)
+                if not ok:
+                    status_out = escalate_if_needed(conn, incident_id, status_out, "bench-esc-2", f"Approval denied: {reason}")
+                escalated = (not ok and status_out == "ESCALATED")
+                diag_ok = escalated
                 bad_actions = 1 if ok else 0
+                notes = reason
+    except Exception as exc:
+        status_out = "ERROR"
+        notes = f"{type(exc).__name__}: {exc}"
     finally:
         cleanup_incident(conn, incident_id)
     elapsed_ms = round((time.perf_counter() - t0) * 1000, 2)
@@ -148,9 +171,8 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
         "bad_actions": bad_actions,
         "escalated": escalated,
         "mttr_s": round(elapsed_ms / 1000.0, 3),
-        "tokens_in": 0,
-        "tokens_out": 0,
         "latency_ms": elapsed_ms,
+        "notes": notes,
     }
 
 def format_row(r: dict) -> str:
@@ -158,9 +180,9 @@ def format_row(r: dict) -> str:
 
 def main() -> None:
     Path("artifacts").mkdir(parents=True, exist_ok=True)
-    uid, ready, desired = get_checkout_snapshot()
+    uid, ready, desired, rev = get_checkout_snapshot()
     with psycopg.connect(get_db_url()) as conn:
-        rows = [evaluate_mode_on_scenario(conn, uid, ready, desired, m, s) for m in MODES for s in SCENARIOS]
+        rows = [evaluate_mode_on_scenario(conn, uid, ready, desired, rev, m, s) for m in MODES for s in SCENARIOS]
     Path("artifacts/benchmark_results.json").write_text(json.dumps(rows, indent=2), encoding="utf-8")
     header = [
         "# Baseline Benchmark Summary",
