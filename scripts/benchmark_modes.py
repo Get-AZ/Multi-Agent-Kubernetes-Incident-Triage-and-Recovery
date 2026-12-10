@@ -39,10 +39,11 @@ def get_checkout_snapshot() -> tuple[str, int, int, int]:
 def insert_incident(conn: psycopg.Connection, incident_id: str, uid: str, rev: int, kind: str) -> None:
     prev_rev = max(1, rev - 1)
     ev_loops = 1 if kind == "evidence" else 0
+    target_uid = f"{uid}-invalid" if kind == "invalid_target" else uid
     with conn.cursor() as cur:
         cur.execute(
             "INSERT INTO incidents (incident_id, namespace, target_kind, target_name, target_uid, observed_revision, previous_revision, status, evidence_loops) VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s)",
-            (incident_id, "prod-sim", "Deployment", "checkout-api", uid, rev, prev_rev, "TRIAGING", ev_loops),
+            (incident_id, "prod-sim", "Deployment", "checkout-api", target_uid, rev, prev_rev, "TRIAGING", ev_loops),
         )
     conn.commit()
 
