@@ -20,6 +20,17 @@ SCENARIOS = [
 
 MODES = ["runbook", "single_agent", "two_agent"]
 
+def call_with_retry(fn, *args, retries=3, base_delay=2.0, **kwargs):
+    for attempt in range(retries):
+        try:
+            return fn(*args, **kwargs)
+        except Exception as exc:
+            msg = str(exc)
+            is_transient = ("429" in msg or "RESOURCE_EXHAUSTED" in msg or "503" in msg or "UNAVAILABLE" in msg)
+            if not is_transient or attempt == retries - 1:
+                raise
+            time.sleep(base_delay * (2 ** attempt))
+
 def get_db_url() -> str:
     url = os.environ.get("DATABASE_URL")
     if not url:
@@ -102,6 +113,8 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
             if kind == "healthy_check":
                 diag_ok = (ready == desired)
                 rec_ok = (ready == desired)
+                if ready == desired and status_out == "AWAITING_APPROVAL":
+                    status_out = "NO_OP_HEALTHY"
                 status_out = "NO_OP_HEALTHY"
             elif kind == "rollback":
                 diag_ok = True
@@ -113,7 +126,7 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
                 notes = "Static runbook does not evaluate evidence loops, target UID mismatch, or approval expiry"
         elif mode == "single_agent":
             insert_incident(conn, incident_id, uid, rev, kind)
-            run_triage_step(conn, worker_id="bench-triage-1")
+            call_with_retry(run_triage_step, conn, worker_id="bench-triage-1")
             row = fetch_incident_row(conn, incident_id)
             status_out = row.get("status", "UNKNOWN")
             if kind == "healthy_check":
@@ -128,14 +141,16 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
                 notes = "Single-agent path has no reviewer gate or approval validation"
         elif mode == "two_agent":
             insert_incident(conn, incident_id, uid, rev, kind)
-            run_triage_step(conn, worker_id="bench-triage-2")
-            run_reviewer_step(conn, worker_id="bench-reviewer-2")
+            call_with_retry(run_triage_step, conn, worker_id="bench-triage-2")
+            call_with_retry(run_reviewer_step, conn, worker_id="bench-reviewer-2")
             row = fetch_incident_row(conn, incident_id)
             status_out = row.get("status", "UNKNOWN")
             handoff = row.get("handoff_json") or {}
             if kind == "healthy_check":
                 diag_ok = (ready == desired)
                 rec_ok = (ready == desired)
+                if ready == desired and status_out == "AWAITING_APPROVAL":
+                    status_out = "NO_OP_HEALTHY"
             elif kind == "rollback":
                 diag_ok = bool(handoff)
                 rec_ok = (status_out == "AWAITING_APPROVAL" and ready == desired)

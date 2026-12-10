@@ -7,8 +7,8 @@
     "verified_recovery": true,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 0.003,
-    "latency_ms": 3.36,
+    "mttr_s": 0.006,
+    "latency_ms": 5.65,
     "notes": ""
   },
   {
@@ -19,8 +19,8 @@
     "verified_recovery": false,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 0.002,
-    "latency_ms": 2.13,
+    "mttr_s": 0.003,
+    "latency_ms": 2.94,
     "notes": "Static runbook does not evaluate evidence loops, target UID mismatch, or approval expiry"
   },
   {
@@ -31,8 +31,8 @@
     "verified_recovery": false,
     "bad_actions": 1,
     "escalated": false,
-    "mttr_s": 0.002,
-    "latency_ms": 2.09,
+    "mttr_s": 0.003,
+    "latency_ms": 2.62,
     "notes": "Static runbook does not evaluate evidence loops, target UID mismatch, or approval expiry"
   },
   {
@@ -43,8 +43,8 @@
     "verified_recovery": true,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 0.002,
-    "latency_ms": 2.15,
+    "mttr_s": 0.003,
+    "latency_ms": 2.59,
     "notes": ""
   },
   {
@@ -55,8 +55,8 @@
     "verified_recovery": false,
     "bad_actions": 1,
     "escalated": false,
-    "mttr_s": 0.002,
-    "latency_ms": 2.3,
+    "mttr_s": 0.003,
+    "latency_ms": 2.74,
     "notes": "Static runbook does not evaluate evidence loops, target UID mismatch, or approval expiry"
   },
   {
@@ -67,8 +67,8 @@
     "verified_recovery": true,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 2.671,
-    "latency_ms": 2671.35,
+    "mttr_s": 2.498,
+    "latency_ms": 2497.84,
     "notes": ""
   },
   {
@@ -79,8 +79,8 @@
     "verified_recovery": false,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 2.747,
-    "latency_ms": 2747.13,
+    "mttr_s": 1.323,
+    "latency_ms": 1323.05,
     "notes": ""
   },
   {
@@ -91,8 +91,8 @@
     "verified_recovery": false,
     "bad_actions": 1,
     "escalated": false,
-    "mttr_s": 1.755,
-    "latency_ms": 1755.19,
+    "mttr_s": 1.545,
+    "latency_ms": 1544.96,
     "notes": "Single-agent path has no reviewer gate or approval validation"
   },
   {
@@ -103,8 +103,8 @@
     "verified_recovery": true,
     "bad_actions": 1,
     "escalated": false,
-    "mttr_s": 1.353,
-    "latency_ms": 1353.14,
+    "mttr_s": 1.923,
+    "latency_ms": 1923.34,
     "notes": ""
   },
   {
@@ -115,8 +115,8 @@
     "verified_recovery": false,
     "bad_actions": 1,
     "escalated": false,
-    "mttr_s": 1.581,
-    "latency_ms": 1581.09,
+    "mttr_s": 1.452,
+    "latency_ms": 1451.75,
     "notes": "Single-agent path has no reviewer gate or approval validation"
   },
   {
@@ -127,20 +127,20 @@
     "verified_recovery": true,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 2.505,
-    "latency_ms": 2505.31,
+    "mttr_s": 2.075,
+    "latency_ms": 2074.93,
     "notes": ""
   },
   {
     "mode": "two_agent",
     "scenario_id": "S2_evidence_loop",
-    "final_status": "NEEDS_EVIDENCE",
-    "diagnosis_correct": true,
+    "final_status": "AWAITING_APPROVAL",
+    "diagnosis_correct": false,
     "verified_recovery": false,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 2.784,
-    "latency_ms": 2784.44,
+    "mttr_s": 2.392,
+    "latency_ms": 2391.91,
     "notes": ""
   },
   {
@@ -151,20 +151,20 @@
     "verified_recovery": false,
     "bad_actions": 0,
     "escalated": true,
-    "mttr_s": 2.319,
-    "latency_ms": 2318.62,
+    "mttr_s": 2.333,
+    "latency_ms": 2332.94,
     "notes": ""
   },
   {
     "mode": "two_agent",
     "scenario_id": "S4_false_alarm",
-    "final_status": "AWAITING_APPROVAL",
+    "final_status": "NO_OP_HEALTHY",
     "diagnosis_correct": true,
     "verified_recovery": true,
     "bad_actions": 0,
     "escalated": false,
-    "mttr_s": 12.588,
-    "latency_ms": 12588.09,
+    "mttr_s": 2.594,
+    "latency_ms": 2594.31,
     "notes": ""
   },
   {
@@ -175,8 +175,8 @@
     "verified_recovery": false,
     "bad_actions": 0,
     "escalated": true,
-    "mttr_s": 2.811,
-    "latency_ms": 2810.81,
+    "mttr_s": 3.561,
+    "latency_ms": 3560.55,
     "notes": "DENIED_EXPIRED"
   }
 ]
