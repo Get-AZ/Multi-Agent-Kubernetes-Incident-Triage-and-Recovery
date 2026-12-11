@@ -83,3 +83,15 @@ We evaluate three execution modes across five incident scenarios on a local Kube
 
 - **Zero bad actions in `two_agent`:** Deterministic checks and reviewer rules catch missing diagnostic evidence (`S2`), target UID mismatches (`S3`), and expired approvals (`S5`) before unsafe actions occur.
 - **Evidence loop bounding (`MAX_EVIDENCE_LOOPS = 2`):** When `unresolved_questions` are present and `evidence_loops < MAX_EVIDENCE_LOOPS`, the reviewer returns `NEEDS_EVIDENCE`; once `evidence_loops >= MAX_EVIDENCE_LOOPS`, unresolved evidence transitions to `ESCALATED`.
+
+## Architecture & State Machine
+
+`k8s-incident-harness` coordinates triage, review, approval gating, and rollback execution using PostgreSQL leases and strict state transitions:
+
+- **Lease & Transition Control (`src/state_machine.py`):** Claims work with `FOR UPDATE SKIP LOCKED`, recovers expired leases (`lease_expires_at < NOW()`), enforces `ALLOWED_TRANSITIONS`, and computes SHA-256 idempotency keys (`compute_idempotency_key`).
+- **Triage & Reviewer Agents (`src/agents.py`):** Generates validated `HandoffPacket` and `ReviewerDecision` schemas, supports `NEEDS_EVIDENCE` re-entry, and escalates to `ESCALATED` when `evidence_loops` reaches `MAX_EVIDENCE_LOOPS`.
+- **Guarded Rollback Executor (`src/executor.py`):** Impersonates `system:serviceaccount:prod-sim:incident-executor-scoped`, validates approval expiration, deployment UID, and revision rules (`validate_approval_before_execute`), patches the Deployment from the matching ReplicaSet template, and records outcomes in `audit_log` (`ALLOWED_EXECUTED`, `DUPLICATE_SUPPRESSED`, `DENIED_*`).
+
+## Benchmark Modes
+
+Mode benchmarks (`runbook`, `single_agent`, `two_agent`) are generated via `scripts/benchmark_modes.py` and summarized in `artifacts/benchmark_summary.md` and `artifacts/benchmark_results.json`.
