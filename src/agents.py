@@ -126,6 +126,13 @@ def _deterministic_review(packet: HandoffPacket, live_snapshot: dict) -> Reviewe
             notes="Proposed rollback revision is not strictly prior to live revision",
         )
 
+    if packet.unresolved_questions:
+        return ReviewerDecision(
+            verdict="NEEDS_EVIDENCE",
+            notes="Handoff has unresolved evidence questions before human approval",
+            missing_evidence_questions=list(packet.unresolved_questions),
+        )
+
     return ReviewerDecision(
         verdict="APPROVE_FOR_HUMAN",
         notes=f"Verified live revision {live_rev} and bounded rollback to {packet.proposed_action.to_revision}",
@@ -258,6 +265,9 @@ Live Deployment Snapshot:
 {json.dumps(live_snapshot, default=str)}
 
 Evidence loops completed so far: {claimed["evidence_loops"]} (max allowed: {MAX_EVIDENCE_LOOPS})
+
+Review rules:
+- If packet.unresolved_questions is non-empty or required diagnostic evidence is missing/ambiguous, choose verdict="NEEDS_EVIDENCE" (when evidence_loops < max allowed) or "ESCALATE" (when evidence_loops >= max allowed) instead of "APPROVE_FOR_HUMAN".
 """
         client = _get_gemini_client()
         response = client.models.generate_content(

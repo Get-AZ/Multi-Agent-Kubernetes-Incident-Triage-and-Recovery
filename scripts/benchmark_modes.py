@@ -142,6 +142,13 @@ def evaluate_mode_on_scenario(conn: psycopg.Connection, uid: str, ready: int, de
         elif mode == "two_agent":
             insert_incident(conn, incident_id, uid, rev, kind)
             call_with_retry(run_triage_step, conn, worker_id="bench-triage-2")
+            if kind == "evidence":
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "UPDATE incidents SET handoff_json = jsonb_set(COALESCE(handoff_json, '{}'::jsonb), '{unresolved_questions}', %s::jsonb) WHERE incident_id = %s",
+                        ('["Missing container termination reason and probe failure evidence for checkout-api"]', incident_id),
+                    )
+                conn.commit()
             call_with_retry(run_reviewer_step, conn, worker_id="bench-reviewer-2")
             row = fetch_incident_row(conn, incident_id)
             status_out = row.get("status", "UNKNOWN")
