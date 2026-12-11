@@ -195,3 +195,67 @@ def test_postgres_lease_crash_recovery_and_transition():
         assert row[0] == "REVIEWING"
         assert row[1] is None
         assert "UPSTREAM_TIMEOUT_MS" in row[2]
+
+def test_max_evidence_loops_escalates(monkeypatch):
+    db_url = os.environ.get("DATABASE_URL")
+    if not db_url:
+        pytest.skip("DATABASE_URL is not set; skipping PostgreSQL integration test")
+
+    from src.agents import MAX_EVIDENCE_LOOPS, run_reviewer_step
+
+    monkeypatch.delenv("GEMINI_API_KEY", raising=False)
+
+    incident_id = "inc-loop-esc-001"
+    packet = _sample_handoff(incident_id)
+    packet.unresolved_questions = [
+        "Confirm whether UPSTREAM_TIMEOUT_MS was removed from ConfigMap or Deployment env"
+    ]
+
+    with psycopg.connect(db_url) as conn:
+        with conn.cursor() as cur:
+            cur.execute("DELETE FROM audit_log WHERE incident_id = %s", (incident_id,))
+            cur.execute("DELETE FROM approvals WHERE incident_id = %s", (incident_id,))
+            cur.execute("DELETE FROM incidents WHERE incident_id = %s", (incident_id,))
+            cur.execute(
+                """
+                UPDATE incidents
+                SET status = 'RESOLVED', lease_owner = NULL, lease_expires_at = NULL
+                WHERE status = 'REVIEWING' AND incident_id <> %s
+                """,
+                (incident_id,),
+            )
+            cur.execute(
+                """
+                INSERT INTO incidents (
+                    incident_id, namespace, target_kind, target_name,
+                    target_uid, observed_revision, previous_revision,
+                    status, evidence_loops, handoff_json
+                )
+                VALUES (
+                    %s, 'prod-sim', 'Deployment', 'checkout-api',
+                    %s, 14, 13,
+                    'REVIEWING', %s, %s::jsonb
+                )
+                """,
+                (
+                    incident_id,
+                    packet.target_uid,
+                    MAX_EVIDENCE_LOOPS,
+                    packet.model_dump_json(),
+                ),
+            )
+        conn.commit()
+
+        claimed_id = run_reviewer_step(conn, worker_id="reviewer-test-1")
+        assert claimed_id == incident_id
+
+        with conn.cursor() as cur:
+            cur.execute(
+                "SELECT status, evidence_loops FROM incidents WHERE incident_id = %s",
+                (incident_id,),
+            )
+            row = cur.fetchone()
+
+        assert row is not None
+        assert row[0] == "ESCALATED"
+        assert row[1] >= MAX_EVIDENCE_LOOPS
