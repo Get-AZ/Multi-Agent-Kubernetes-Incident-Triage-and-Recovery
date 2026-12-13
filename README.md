@@ -95,3 +95,13 @@ We evaluate three execution modes across five incident scenarios on a local Kube
 ## Benchmark Modes
 
 Mode benchmarks (`runbook`, `single_agent`, `two_agent`) are generated via `scripts/benchmark_modes.py` and summarized in `artifacts/benchmark_summary.md` and `artifacts/benchmark_results.json`.
+
+## Case Study: When Does the Second Agent Help?
+
+| Mode | Latency | Outcome & Trade-Off |
+| :--- | :--- | :--- |
+| runbook | 0.72-2.98 ms | Fast on S1 (RECOVERED) and S4 (NO_OP_HEALTHY); UNHANDLED_EDGE on S2/S3/S5 with 1 bad action on S3 and S5. |
+| single_agent | 1.30-6.16 s | 1 bad action on S3, S4, and S5 without independent reviewer/policy gating. |
+| two_agent | 2.27-15.98 s | 0 bad actions across all scenarios; escalates S3 and S5 cleanly at higher latency. |
+
+See docs/runbook.md and docs/postmortem.md.
