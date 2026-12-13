@@ -1,4 +1,4 @@
-![Multi-Agent Kubernetes Incident Triage & Recovery - Human-approved rollback](assets/<actual-filename.png>)
+![Multi-Agent Kubernetes Incident Triage & Recovery - Human-approved rollback](assets/kubernetes-incident-cover.png)
 
 ﻿# Multi-Agent Kubernetes Incident Triage and Recovery
 
