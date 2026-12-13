@@ -1,3 +1,5 @@
+![Multi-Agent Kubernetes Incident Triage & Recovery - Human-approved rollback](assets/<actual-filename.png>)
+
 ﻿# Multi-Agent Kubernetes Incident Triage and Recovery
 
 Local harness for multi-agent Kubernetes incident investigation, human-in-the-loop approval gating, and guarded deployment recovery using Python, PostgreSQL, and a local kind cluster (prod-sim / checkout-api).
